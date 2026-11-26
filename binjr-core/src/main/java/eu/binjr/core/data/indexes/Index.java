@@ -90,7 +90,6 @@ public class Index implements Indexable {
     public static final String FIELD_CONTENT = "content";
     public static final String PATH = "filePath";
     public static final String DOC_URI = "docUri";
-    public static final float SEARCH_HIT_WEIGHT_FACTOR = 2.0f;
     private static final Logger logger = Logger.create(Index.class);
     private static final long PARK_TIME_NANO = 1_000_000L;
     protected final UserPreferences prefs = UserPreferences.getInstance();
@@ -129,10 +128,10 @@ public class Index implements Indexable {
         this.hitResultCache = Caffeine.newBuilder()
                 .recordStats()
                 .maximumWeight(prefs.hitResultCacheMaxSizeMiB.get().longValue() * 1082768)
-                .weigher((String key, TimeSeriesProcessor<SearchHit> value) -> Math.round(value.getData().stream()
-                        .map(e -> e.getYValue().getText().length())
+                .weigher((String key, TimeSeriesProcessor<SearchHit> value) -> value.getData().stream()
+                        .map(e -> e.getYValue().getText().length() * 2)
                         .reduce(Integer::sum)
-                        .orElse(100) * SEARCH_HIT_WEIGHT_FACTOR))
+                        .orElse(0) + key.length() * 2)
                 .build();
 
         AtomicInteger threadNum = new AtomicInteger(0);
