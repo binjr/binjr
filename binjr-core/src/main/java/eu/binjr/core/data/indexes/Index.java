@@ -738,7 +738,15 @@ public class Index implements Indexable {
                         if (nbHits > 0 && nbFields > 0) {
                             // Get the last doc from the current page
                             lastHit = (FieldDoc) result.collectorResult.scoreDocs[nbHits - 1];
-                            int reduceThreshold = userPref.fetchFromIndexSamplingThreshold.get().intValue();
+                            int reduceThreshold;
+                            if (pageNumber > 0) {
+                                // adapt reduction threshold to the same hit to page size ration as previous pages.
+                                reduceThreshold = (int)(Math.round((nbHits / (double) pageSize) *
+                                        userPref.fetchFromIndexSamplingThreshold.get().intValue()));
+                            } else {
+                                // always use full threshold on first page.
+                                reduceThreshold = userPref.fetchFromIndexSamplingThreshold.get().intValue();
+                            }
                             long[][] buffers = new long[nbFields][nbHits];
                             ZonedDateTime[] timestamps = new ZonedDateTime[nbHits];
                             // Doc IDs must be sorted in ascending order for 'DocValuesIterator::advanceExact' to work.
