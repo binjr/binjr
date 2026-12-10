@@ -71,7 +71,6 @@ import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import javafx.util.Callback;
 import javafx.util.Duration;
-
 import org.eclipse.fx.ui.controls.tree.FilterableTreeItem;
 
 import java.io.File;
@@ -82,6 +81,7 @@ import java.net.URL;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -112,6 +112,7 @@ public class MainViewController implements Initializable {
     private final BooleanProperty searchBarVisible = new SimpleBooleanProperty(false);
     private final BooleanProperty searchBarHidden = new SimpleBooleanProperty(!searchBarVisible.get());
     private final BooleanProperty treeItemDragAndDropInProgress = new SimpleBooleanProperty(false);
+    private final AppEnvironment appEnv = AppEnvironment.getInstance();
     public SplitPane dockingArea;
 
     private BooleanBinding noWorksheetPresent;
@@ -150,7 +151,6 @@ public class MainViewController implements Initializable {
     private final Workspace workspace;
     @FXML
     private MenuButton worksheetMenu;
-    private Optional<String> associatedFile = Optional.empty();
     @FXML
     private Accordion sourcesPane;
     @FXML
@@ -272,7 +272,7 @@ public class MainViewController implements Initializable {
                 });
         TearableTabPane.closeIfEmptyProperty().bind(UserPreferences.getInstance().closeEmptyTabPanes.property());
 
-        tearableTabPane.setDetachedStageStyle(AppEnvironment.getInstance().getWindowsStyle());
+        tearableTabPane.setDetachedStageStyle(appEnv.getWindowsStyle());
         tearableTabPane.setNewTabFactory(this::worksheetTabFactory);
 
         var contextMenu = new ContextMenu();
@@ -376,25 +376,29 @@ public class MainViewController implements Initializable {
         stage.setOnCloseRequest(event -> {
             if (!confirmAndClearWorkspace()) {
                 event.consume();
-                AppEnvironment.getInstance().cancelRestart();
+                appEnv.cancelRestart();
             } else {
                 saveWindowPositionAndQuit();
             }
         });
         registerStageKeyEvents(stage);
-        if (associatedFile.isPresent()) {
-            logger.debug(() -> "Opening associated file " + associatedFile.get());
-            loadWorkspace(new File(associatedFile.get()));
-        } else if (userPrefs.loadLastWorkspaceOnStartup.get()) {
-            UserHistory.getInstance().mostRecentWorkspaces.peek().ifPresent(latestWorkspacePath -> {
-                File latestWorkspace = latestWorkspacePath.toFile();
-                if (latestWorkspace.exists()) {
-                    loadWorkspace(latestWorkspace);
-                } else {
-                    logger.warn("Cannot reopen workspace {}: file does not exists", latestWorkspace.getPath());
-                }
-            });
-        }
+        appEnv.getAssociatedWorkspace().ifPresentOrElse(
+                associatedFile -> {
+                    logger.debug(() -> "Opening associated file " + associatedFile);
+                    loadWorkspace(new File(associatedFile));
+                },
+                () -> {
+                    if (userPrefs.loadLastWorkspaceOnStartup.get()) {
+                        UserHistory.getInstance().mostRecentWorkspaces.peek().ifPresent(latestWorkspacePath -> {
+                            File latestWorkspace = latestWorkspacePath.toFile();
+                            if (latestWorkspace.exists()) {
+                                loadWorkspace(latestWorkspace);
+                            } else {
+                                logger.warn("Cannot reopen workspace {}: file does not exists", latestWorkspace.getPath());
+                            }
+                        });
+                    }
+                });
         if (userPrefs.checkForUpdateOnStartUp.get()) {
             UpdateManager.getInstance().asyncCheckForUpdate(
                     release -> UpdateManager.getInstance().showUpdateAvailableNotification(release, root), null, null
@@ -408,7 +412,7 @@ public class MainViewController implements Initializable {
         stage.addEventFilter(KeyEvent.KEY_PRESSED, manager.registerHandler(e -> {
             logger.trace(() -> "KEY_PRESSED event trapped, keycode=" + e.getCode());
             if (e.getCode() == KeyCode.F12) {
-                AppEnvironment.getInstance().setDebugMode(!AppEnvironment.getInstance().isDebugMode());
+                appEnv.setDebugMode(!appEnv.isDebugMode());
                 e.consume();
             }
             if (e.getCode() == KeyCode.R && e.isControlDown()) {
@@ -456,8 +460,8 @@ public class MainViewController implements Initializable {
         stage.addEventFilter(KeyEvent.KEY_RELEASED, manager.registerHandler(e -> handleControlKey(e, false)));
         manager.attachListener(stage.focusedProperty(), (observable, oldValue, newValue) -> {
             //main stage lost focus -> invalidates shift or ctrl pressed
-            AppEnvironment.getInstance().setShiftPressed(false);
-            AppEnvironment.getInstance().setCtrlPressed(false);
+            appEnv.setShiftPressed(false);
+            appEnv.setCtrlPressed(false);
         });
     }
 
@@ -468,7 +472,6 @@ public class MainViewController implements Initializable {
         }
     }
 
-    //region UI handlers
     @FXML
     protected void handleAboutAction(ActionEvent event) throws IOException {
         Dialog<String> dialog = new Dialog<>();
@@ -590,8 +593,6 @@ public class MainViewController implements Initializable {
     protected void handleSaveAsWorkspace(ActionEvent event) {
         saveWorkspaceAs();
     }
-
-    //endregion
 
     @FXML
     protected void handleDisplayChartProperties(ActionEvent actionEvent) {
@@ -718,7 +719,6 @@ public class MainViewController implements Initializable {
         return newPane;
     }
 
-    //region private members
     private Collection<MenuItem> populateSourceMenu() {
         Set<MenuItem> menuItems = new HashSet<>();
         Map<String, Menu> adapterCategories = new HashMap<>();
@@ -843,6 +843,9 @@ public class MainViewController implements Initializable {
                         contentView.getDividers().stream().findFirst().ifPresent(d -> d.setPosition(loadedWorkspace.getDividerPosition()));
                         sourceMaskerPane.setVisible(false);
                         loadWorksheets(loadedWorkspace);
+                        if (appEnv.isBenchmarkMode()) {
+                            runBenchmark(appEnv.getBenchmarkCycles(), appEnv.getBenchmarkZoomDepth(), appEnv.isExitAfterBenchmark());
+                        }
                     }, event -> {
                         sourceMaskerPane.setVisible(false);
                         Dialogs.notifyException("An error occurred while loading workspace from file " +
@@ -1400,12 +1403,12 @@ public class MainViewController implements Initializable {
     private void handleControlKey(KeyEvent event, boolean pressed) {
         switch (event.getCode()) {
             case SHIFT -> {
-                AppEnvironment.getInstance().setShiftPressed(pressed);
+                appEnv.setShiftPressed(pressed);
                 event.consume();
             }
             case CONTROL, META,
                  SHORTCUT -> { // shortcut does not seem to register as Control on Windows here, so check them all.
-                AppEnvironment.getInstance().setCtrlPressed(pressed);
+                appEnv.setCtrlPressed(pressed);
                 event.consume();
             }
             default -> {
@@ -1679,7 +1682,7 @@ public class MainViewController implements Initializable {
         }
         if (!UpdateManager.getInstance().processUpdate()) {
             // Do not restart the application if an update is pending
-            AppEnvironment.getInstance().processRestartRequest();
+            appEnv.processRestartRequest();
         }
         Platform.exit();
     }
@@ -1713,14 +1716,6 @@ public class MainViewController implements Initializable {
 
     public void refreshAllWorksheets() {
         seriesControllers.values().forEach(WorksheetController::refresh);
-    }
-
-    public Optional<String> getAssociatedFile() {
-        return associatedFile;
-    }
-
-    public void setAssociatedFile(Optional<String> associatedFile) {
-        this.associatedFile = associatedFile;
     }
 
     @FXML
@@ -1775,5 +1770,48 @@ public class MainViewController implements Initializable {
         restoreLatestClosedWorksheet();
     }
 
-    //endregion
+    private void runBenchmark(int cycles, int zoomDepth, boolean quitAfterComplete) {
+        AsyncTaskManager.getInstance().submit(() -> {
+                    for (int i = 0; i < cycles; i++) {
+                        for (var tab : tearableTabPane.getGlobalTabs()) {
+                            try {
+                                tearableTabPane.getSelectionModel().select(tab);
+                                if (seriesControllers.get(tab) instanceof XYChartsWorksheetController ctlr) {
+                                    if (ctlr.getWorksheet() instanceof Rangeable<?> worksheet) {
+                                        var range = worksheet.getInitialTimeRange();
+                                        for (int j = 0; j < zoomDepth; j++) {
+                                            CountDownLatch latch = new CountDownLatch(1);
+                                            ctlr.getBindingManager().suspend();
+                                            ctlr.selectedRangeProperty().setValue(range);
+                                            var future = ctlr.invalidate(true, false, false);
+                                            future.whenComplete((o, throwable) -> latch.countDown());
+                                            ctlr.getBindingManager().resume();
+                                            latch.await();
+                                            range = TimeRange.of(range.getBeginning(), range.getBeginning().plusNanos(range.getDuration().toNanos() / 2));
+                                            Thread.sleep(1000);
+                                        }
+                                    }
+                                }
+                            } catch (InterruptedException e) {
+                                throw new RuntimeException(e);
+                            }
+                        }
+                    }
+                    return 0;
+                },
+                event -> {
+                    logger.info("Benchmark cycles done.");
+                    if (quitAfterComplete) {
+                        logger.info("The application will now shutdown.");
+                        saveWindowPositionAndQuit();
+                    }
+                },
+                event -> {
+                    Dialogs.notifyException("Error running benchmark", event.getSource().getException(), root);
+                    if (quitAfterComplete) {
+                        saveWindowPositionAndQuit();
+                    }
+                });
+    }
+
 }

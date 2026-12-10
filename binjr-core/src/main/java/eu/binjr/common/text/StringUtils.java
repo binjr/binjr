@@ -19,6 +19,8 @@ package eu.binjr.common.text;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.Optional;
+
 public class StringUtils {
     private final static String NON_THIN = "[^iIl1\\.,']";
     private static final int MAX_NOTIFICATION_LEN = 300;
@@ -88,7 +90,7 @@ public class StringUtils {
     }
 
     public static String stringToEscapeSequence(String val) {
-        if (val == null){
+        if (val == null) {
             return null;
         }
         switch (val.trim()) {
@@ -128,11 +130,11 @@ public class StringUtils {
         }
     }
 
-    public static boolean isNullOrEmpty(String val){
+    public static boolean isNullOrEmpty(String val) {
         return val == null || val.isEmpty();
     }
 
-    public static boolean isNullOrBlank(String val){
+    public static boolean isNullOrBlank(String val) {
         return val == null || val.isBlank();
     }
 
@@ -147,17 +149,26 @@ public class StringUtils {
         }
     }
 
-    public static Character stringToCharacter(String str){
-        if (str == null || str.isEmpty()){
+    public static Character stringToCharacter(String str) {
+        if (str == null || str.isEmpty()) {
             return null;
         }
         return str.toCharArray()[0];
     }
 
-    public static String CharacterToString(Character chr){
-        if (chr == null){
+    public static String CharacterToString(Character chr) {
+        if (chr == null) {
             return "";
         }
         return String.valueOf(chr);
+    }
+
+    public static Optional<Integer> tryParseInt(String value) {
+        try {
+            return Optional.of(Integer.parseInt(value));
+        } catch (NumberFormatException nfe) {
+            return Optional.empty();
+        }
+
     }
 }

@@ -22,6 +22,7 @@ import eu.binjr.common.function.CheckedConsumer;
 import eu.binjr.common.javafx.controls.NodeUtils;
 import eu.binjr.common.logging.Logger;
 import eu.binjr.common.preferences.ObservablePreference;
+import eu.binjr.common.text.StringUtils;
 import eu.binjr.common.version.Version;
 import eu.binjr.core.dialogs.ConsoleStage;
 import javafx.application.Application;
@@ -78,8 +79,12 @@ public class AppEnvironment {
     private final BooleanProperty shiftPressed = new SimpleBooleanProperty(false);
     private final BooleanProperty ctrlPressed = new SimpleBooleanProperty(false);
     private Optional<String> associatedWorkspace;
+    private boolean benchmarkMode = false;
     private Path systemPluginPath;
     private final AtomicBoolean restartRequested = new AtomicBoolean(false);
+    private int benchmarkCycles = 3;
+    private int benchmarkZoomDepth = 6;
+    private boolean exitAfterBenchmark = true;
 
     private AppEnvironment() {
         this.manifest = getManifest();
@@ -163,6 +168,20 @@ public class AppEnvironment {
                     this.setSystemPluginPath(val);
                     break;
                 case "log-file":
+                    break;
+                case "benchmark":
+                    if (Files.exists(Paths.get(val))) {
+                        this.associatedWorkspace = Optional.of(val);
+                        this.benchmarkMode = true;
+                    }
+                case "benchmark-cycles":
+                    StringUtils.tryParseInt(val).ifPresent(i -> this.benchmarkCycles = i);
+                    break;
+                case "benchmark-zoom":
+                    StringUtils.tryParseInt(val).ifPresent(i -> this.benchmarkZoomDepth = i);
+                    break;
+                case "exit-after-benchmark":
+                    this.exitAfterBenchmark = Boolean.parseBoolean(val);
                     break;
             }
         });
@@ -580,6 +599,22 @@ public class AppEnvironment {
 
     public Path getSystemPluginPath() {
         return this.systemPluginPath;
+    }
+
+    public boolean isBenchmarkMode() {
+        return benchmarkMode;
+    }
+
+    public int getBenchmarkCycles() {
+        return benchmarkCycles;
+    }
+
+    public int getBenchmarkZoomDepth() {
+        return benchmarkZoomDepth;
+    }
+
+    public boolean isExitAfterBenchmark() {
+        return this.exitAfterBenchmark;
     }
 
     private static class EnvironmentHolder {

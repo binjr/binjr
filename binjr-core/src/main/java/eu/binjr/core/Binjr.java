@@ -178,8 +178,6 @@ public class Binjr extends Application {
         env.processCommandLineOptions(getParameters());
         FXMLLoader loader = new FXMLLoader(getClass().getResource("/eu/binjr/views/MainView.fxml"));
         Parent root = loader.load();
-        MainViewController mainViewController = loader.getController();
-        mainViewController.setAssociatedFile(env.getAssociatedWorkspace());
         primaryStage.setTitle(AppEnvironment.APP_NAME);
 
         try (Profiler p = Profiler.start("Set scene", logger::perf)) {
