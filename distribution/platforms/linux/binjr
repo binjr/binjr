@@ -1,8 +1,10 @@
 #! /bin/sh
 
 BASEDIR="$(dirname "$(readlink -f "$0")")"
-
-JAVACMD="$BASEDIR/runtime/bin/java"
+JAVACMD="$BASEDIR/runtime/bin/java";
+if ! [ -x $JAVACMD ]; then
+  JAVACMD="java"
+fi
 
 exec "$JAVACMD" \
   -splash:"$BASEDIR/resources/images/splashscreen.png" \

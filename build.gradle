@@ -115,6 +115,7 @@ ext.ARTIFACTS_PATH_PKG = file("${ARTIFACTS_ROOT_PATH}/pkg/")
 ext.ARTIFACTS_PATH_RPM = file("${ARTIFACTS_ROOT_PATH}/rpm/")
 ext.ARTIFACTS_PATH_DEB = file("${ARTIFACTS_ROOT_PATH}/deb/")
 ext.ARTIFACTS_PATH_TGZ = file("${ARTIFACTS_ROOT_PATH}/tgz/")
+ext.ARTIFACTS_PATH__NO_JRE_TGZ = file("${ARTIFACTS_ROOT_PATH}/no_jre_tgz/")
 ext.ARTIFACTS_PATH_DEP = file("${ARTIFACTS_ROOT_PATH}/dep/")
 
 ext.DEP_CACHE_NAME = "build-dependencies-${BINJR_VERSION}_${OS_FAMILY}-${OS_ARCH}.zip"
@@ -298,6 +299,13 @@ tasks.register('publishArtifacts') {
     }
     doLast {
         System.out.println("Done publishing artifacts from subprojects.")
+    }
+}
+
+tasks.register('copyJfxLibs', Copy) {
+    into "$APP_IMAGE_PATH/libs"
+    from(project(":binjr-core").configurations.compileClasspath) {
+        include "javafx-*.jar"
     }
 }
 
@@ -525,6 +533,13 @@ tasks.register('prepareAppBundle') {
     }
 }
 
+tasks.register('prepareAppBundleNoRuntime') {
+    dependsOn copyAppLibs, copyPluginLibs, copyResources, copyPlatformSpecific, copyInfo, copyJfxLibs
+    doFirst {
+        mkdir ARTIFACTS_ROOT_PATH
+    }
+}
+
 tasks.register('listPackageContent', Exec) {
     dependsOn prepareAppBundle
     workingDir APP_IMAGE_PATH
@@ -554,6 +569,16 @@ tasks.register('compressJpackageAsTar', Tar) {
     destinationDirectory = ARTIFACTS_PATH_TGZ
     archiveFileName = "${DISTRIBUTION_NAME}.tar.gz"
     outputs.dir ARTIFACTS_PATH_TGZ
+}
+
+tasks.register('packageNoruntimeDistributionTar', Exec) {
+    dependsOn prepareAppBundleNoRuntime
+    workingDir APP_IMAGE_ROOT
+    commandLine = [
+            "sh", "-c",
+            "ln -s \"${BINJR_VERSION}/binjr\" \"binjr\" && tar czf \"${ARTIFACTS_PATH__NO_JRE_TGZ}/${DISTRIBUTION_NAME}.tar.gz\" \"${BINJR_VERSION}\" \"binjr\""
+    ]
+    outputs.dir ARTIFACTS_PATH__NO_JRE_TGZ
 }
 
 tasks.register('packageDistributionTar', Exec) {
@@ -919,6 +944,13 @@ tasks.register('packageAsTarGz', WrapTaskForSigning) {
     dependsOn packageDistributionTar
     from "${ARTIFACTS_PATH_TGZ}/${DISTRIBUTION_NAME}.tar.gz"
     destinationDirectory = ARTIFACTS_PATH_TGZ
+    archiveFileName = "${DISTRIBUTION_NAME}.tar.gz"
+}
+
+tasks.register('packageNoRuntime', WrapTaskForSigning) {
+    dependsOn packageNoruntimeDistributionTar
+    from "${ARTIFACTS_PATH__NO_JRE_TGZ}/${DISTRIBUTION_NAME}.tar.gz"
+    destinationDirectory = ARTIFACTS_PATH__NO_JRE_TGZ
     archiveFileName = "${DISTRIBUTION_NAME}.tar.gz"
 }
 
